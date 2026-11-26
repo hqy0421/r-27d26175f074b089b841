@@ -1,0 +1,8 @@
+"""``app.schemas.ack`` alias."""
+from __future__ import annotations
+
+from app.schemas.monitoring import *  # noqa: F401,F403
+
+from app.core.compat import make_reexport_getattr  # noqa: E402
+
+__getattr__ = make_reexport_getattr("app.schemas.monitoring", "app.schemas")

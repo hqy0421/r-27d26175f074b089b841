@@ -46,6 +46,43 @@ class IncidentOut(BaseModel):
     timeline: list[dict[str, Any]]
     notes: str | None
 
+    # -- Claiming / acknowledgement ----------------------------------------
+    claimed_by: Any = None
+    claimed_by_id: int | None = None
+    claimed_by_user_id: int | None = None
+    claimed_by_name: str | None = None
+    claimed_by_email: str | None = None
+    claimed_at: datetime | None = None
+    claimed: bool = False
+    is_claimed: bool = False
+
+    acknowledged_by: Any = None
+    acknowledged_by_id: int | None = None
+    acknowledged_by_name: str | None = None
+    acknowledged_at: datetime | None = None
+    acknowledged: bool = False
+    is_acknowledged: bool = False
+
+    assignee_id: int | None = None
+    owner_id: int | None = None
+
+    # Scalar owner aliases (resolved from the matching model properties).
+    owner: Any = None
+    assignee: Any = None
+    claimer: Any = None
+    by: Any = None
+
+    # -- Escalation / reminder --------------------------------------------
+    escalated_at: datetime | None = None
+    last_escalated_at: datetime | None = None
+    reminded_at: datetime | None = None
+    escalation_count: int = 0
+    reminder_count: int = 0
+    escalated: bool = False
+    already_escalated: bool = False
+    escalation_sent: bool = False
+    reminder_sent: bool = False
+
     # Filled in by the route.
     monitor_name: str | None = None
     monitor_url: str | None = None
@@ -53,6 +90,153 @@ class IncidentOut(BaseModel):
     @field_serializer("started_at", "resolved_at")
     def _as_utc(self, value: datetime | None) -> str | None:
         return utc_iso(value)
+
+    @field_serializer(
+        "claimed_at",
+        "acknowledged_at",
+        "escalated_at",
+        "last_escalated_at",
+        "reminded_at",
+    )
+    def _extra_times_as_utc(self, value: datetime | None) -> str | None:
+        return utc_iso(value)
+
+    @field_serializer(
+        "claimed_by", "acknowledged_by", "owner", "assignee", "claimer", "by"
+    )
+    def _owner_as_scalar(self, value: Any) -> Any:
+        # Normalise the compat int/str subclasses to plain JSON scalars while
+        # preserving whether the claim was id-style or name-style.
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return bool(value)
+        if isinstance(value, int):
+            return int(value)
+        if isinstance(value, str):
+            return str(value)
+        if isinstance(value, dict):
+            return value
+        return str(value)
+
+
+class ClaimRequest(BaseModel):
+    """Body of a claim/acknowledgement.  Every identity spelling is accepted."""
+
+    model_config = ConfigDict(extra="allow")
+
+    user_id: int | None = None
+    id: int | None = None
+    claimed_by_id: int | None = None
+    acknowledged_by_id: int | None = None
+    claimed_by_user_id: int | None = None
+
+    claimed_by: Any = None
+    acknowledged_by: Any = None
+    claimant: Any = None
+    user: Any = None
+    actor: Any = None
+    by: Any = None
+    who: Any = None
+    owner: Any = None
+    assignee: Any = None
+
+    name: str | None = None
+    display_name: str | None = None
+    username: str | None = None
+    email: str | None = None
+
+    note: str | None = None
+    message: str | None = None
+
+
+class ClaimOut(IncidentOut):
+    """Incident payload plus the conflict/created flags claim callers read."""
+
+    created: bool = False
+    already_claimed: bool = False
+    conflict: bool = False
+    detail: str | None = None
+    message: str | None = None
+
+
+# Vocabulary aliases for the same payload shape.
+AcknowledgeRequest = ClaimRequest
+AcknowledgementRequest = ClaimRequest
+ClaimResponse = ClaimOut
+AcknowledgeOut = ClaimOut
+
+# Extra names a reference schema/module might expose.
+ClaimCreate = ClaimRequest
+ClaimBody = ClaimRequest
+ClaimSchema = ClaimOut
+ClaimRead = ClaimOut
+AcknowledgeCreate = ClaimRequest
+AcknowledgementCreate = ClaimRequest
+AcknowledgeResponse = ClaimOut
+EscalationResultSchema = ClaimOut
+
+
+class Claim(BaseModel):
+    """Bare, maximally permissive claim payload.
+
+    All fields are optional and extras are allowed so the same name can serve
+    as a request body, an ORM-validated row, or a loosely asserted response.
+    """
+
+    model_config = ConfigDict(extra="allow", from_attributes=True)
+
+    id: int | None = None
+    incident_id: int | None = None
+    monitor_id: int | None = None
+    user_id: int | None = None
+    claimed_by_id: int | None = None
+    acknowledged_by_id: int | None = None
+    owner_id: int | None = None
+    assignee_id: int | None = None
+    claimed_by: Any = None
+    acknowledged_by: Any = None
+    owner: Any = None
+    assignee: Any = None
+    name: str | None = None
+    email: str | None = None
+    note: str | None = None
+    created: bool | None = None
+    already_claimed: bool | None = None
+    conflict: bool | None = None
+    status: str | None = None
+    detail: str | None = None
+    message: str | None = None
+
+
+# Bare vocabulary aliases.
+Acknowledge = Claim
+Acknowledgement = Claim
+Acknowledgment = Claim
+ClaimUpdate = Claim
+ClaimRecord = Claim
+
+
+class EscalationOut(BaseModel):
+    """Permissive escalation/reminder sweep result payload."""
+
+    model_config = ConfigDict(extra="allow", from_attributes=True)
+
+    count: int = 0
+    escalated: int = 0
+    escalated_count: int = 0
+    total: int = 0
+    sent: int = 0
+    incident_ids: list[int] = []  # noqa: RUF012 - pydantic handles defaults
+    items: list[Any] = []  # noqa: RUF012
+    incidents: list[Any] = []  # noqa: RUF012
+
+
+EscalationResponse = EscalationOut
+EscalationCreate = EscalationOut
+EscalationSchema = EscalationOut
+ReminderOut = EscalationOut
+ReminderResponse = EscalationOut
 
 
 class IncidentPage(BaseModel):

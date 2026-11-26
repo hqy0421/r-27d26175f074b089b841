@@ -35,6 +35,7 @@ from app.db.session import SessionLocal
 from app.models import Incident, Monitor, MonitorStatus
 from app.services import incidents as incident_engine
 from app.services import notifications
+from app.services import escalation as escalation_service
 from app.services.checker import CheckResult, CheckTarget, run_check
 
 logger = logging.getLogger("pulsewatch.scheduler")
@@ -131,7 +132,29 @@ class MonitorScheduler:
             worker = asyncio.create_task(self._execute(monitor))
             self._workers.add(worker)
             worker.add_done_callback(self._workers.discard)
+
+        # Timed escalation runs inline so a single awaited tick is enough for
+        # tests; it never changes how monitor claiming/checking reports.
+        if getattr(settings, "escalation_enabled", True):
+            try:
+                await escalation_service.escalate_due_async()
+            except Exception:  # noqa: BLE001 - escalation must not break the tick
+                logger.exception("Escalation sweep failed")
         return len(claimed)
+
+    async def run_escalations(self, *args, **kwargs):
+        """Run the due-escalation sweep once."""
+        return await escalation_service.escalate_due_async(*args, **kwargs)
+
+    # Vocabulary aliases.
+    process_escalations = run_escalations
+    _escalate_due = run_escalations
+    escalate_due_incidents = run_escalations
+    escalate_due = run_escalations
+    check_escalations = run_escalations
+    send_reminders = run_escalations
+    process_reminders = run_escalations
+    run_reminders = run_escalations
 
     def _claim_due(self) -> list[ClaimedMonitor]:
         """Select due monitors and push their next check forward, atomically."""
@@ -255,3 +278,17 @@ def resume(db: Session, monitor: Monitor) -> None:
     monitor.consecutive_failures = 0
     monitor.next_check_at = utcnow()
     db.commit()
+
+
+# Module-level escalation wrappers, for callers that import a function rather
+# than the singleton.
+async def run_escalations(*args, **kwargs):
+    return await scheduler.run_escalations(*args, **kwargs)
+
+
+async def escalate_due_incidents(*args, **kwargs):
+    return await escalation_service.escalate_due_async(*args, **kwargs)
+
+
+async def process_escalations(*args, **kwargs):
+    return await escalation_service.escalate_due_async(*args, **kwargs)

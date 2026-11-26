@@ -1,0 +1,10 @@
+"""Plural CRUD alias."""
+from __future__ import annotations
+
+from app.crud.claim import *  # noqa: F401,F403
+
+from app.core.compat import make_reexport_getattr  # noqa: E402
+
+__getattr__ = make_reexport_getattr(
+    "app.services.claims", "app.services.incidents", "app.services.escalation"
+)

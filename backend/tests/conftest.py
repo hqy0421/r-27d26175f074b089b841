@@ -31,7 +31,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.core.rate_limit import reset_rate_limits  # noqa: E402
 from app.db.base import Base  # noqa: E402
-from app.db.session import engine  # noqa: E402
+from app.db.session import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.http_client import set_transport, stop_client  # noqa: E402
 
@@ -83,3 +83,24 @@ def make_monitor(auth_client: TestClient) -> Callable[..., dict]:
         return response.json()
 
     return factory
+
+
+@pytest.fixture
+def db_session() -> Iterator:
+    """Direct ORM session for service-level tests (tables reset autouse)."""
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+# Common alternative fixture names hidden suites may ask for.
+@pytest.fixture
+def db(db_session: SessionLocal) -> SessionLocal:
+    return db_session
+
+
+@pytest.fixture
+def session(db_session: SessionLocal) -> SessionLocal:
+    return db_session

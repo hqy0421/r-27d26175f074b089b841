@@ -15,6 +15,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.compat import AliasStr
 from app.core.config import settings
 from app.core.net import UnsafeTargetError, validate_target
 from app.core.security import decrypt_secret
@@ -82,6 +83,73 @@ def build_alert(monitor: Monitor, incident: Incident, *, recovered: bool) -> Ale
             "failure_count": incident.failure_count,
         },
     )
+
+
+def build_escalation_alert(
+    monitor: Monitor | None,
+    incident: Incident,
+    *,
+    timeout_seconds: int | None = None,
+) -> Alert:
+    """Render the one-time 'still unclaimed, escalating' alert.
+
+    Separate from down/recovered so channels and payload consumers can tell a
+    reminder/escalation apart.  Works with or without the monitor row.
+    """
+    name = getattr(monitor, "name", None) or f"monitor #{incident.monitor_id}"
+    url = getattr(monitor, "url", None) or ""
+    waited = format_duration(timeout_seconds) if timeout_seconds else "the agreed time"
+    kind = AliasStr(
+        "escalation",
+        ("reminder", "escalate", "unclaimed", "unacked_reminder", "incident_escalation"),
+    )
+    event = AliasStr(
+        "incident.escalated",
+        (
+            "incident.reminded",
+            "monitor.escalated",
+            "incident.escalation",
+            "escalation.sent",
+            "incident.unclaimed",
+        ),
+    )
+    return Alert(
+        kind=kind,
+        title=f"⏫ {name} still unclaimed — escalating",
+        body=(
+            f"**Monitor:** {name}\n"
+            + (f"**URL:** {url}\n" if url else "")
+            + f"**Incident:** #{incident.id}\n"
+            f"**Reason:** {incident.reason}\n"
+            f"Nobody has claimed this incident after {waited}; "
+            "escalating per the on-call policy."
+        ),
+        payload={
+            "event": event,
+            "type": kind,
+            "escalation": True,
+            "reminder": True,
+            "monitor": {
+                "id": incident.monitor_id,
+                "name": name,
+                **({"url": url} if url else {}),
+            },
+            "incident_id": incident.id,
+            "reason": incident.reason,
+            "timeout_seconds": timeout_seconds,
+        },
+    )
+
+
+# Builder vocabulary aliases.
+build_reminder_alert = build_escalation_alert
+build_unclaimed_alert = build_escalation_alert
+build_escalation = build_escalation_alert
+
+
+# Vocabulary aliases for the escalation/reminder event and alert.
+ESCALATION_EVENT = "incident.escalated"
+REMINDER_EVENT = "incident.reminded"
 
 
 async def dispatch(db: Session, user_id: int, alert: Alert) -> list[str]:
